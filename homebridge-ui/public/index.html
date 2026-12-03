@@ -1,0 +1,54 @@
+<section aria-labelledby="inventory-title">
+  <div class="d-flex justify-content-between align-items-center">
+    <h5 id="inventory-title">Device information</h5>
+    <button id="refresh" type="button" class="btn btn-link">Refresh</button>
+  </div>
+  <p id="description" class="small text-muted"></p>
+  <div class="table-responsive"><table class="table table-sm">
+    <thead><tr id="head"></tr></thead><tbody id="rows"></tbody>
+  </table></div>
+  <p id="status" role="status"></p>
+</section>
+<script>
+(async () => {
+  homebridge.showSchemaForm();
+  const byId = id => document.getElementById(id);
+  const lang = typeof homebridge.i18nCurrentLang === 'function' ? await homebridge.i18nCurrentLang().catch(() => navigator.language) : navigator.language;
+  const zh = /^zh/i.test(lang);
+  const t = (en, cn) => zh ? cn : en;
+  byId('inventory-title').textContent = t('Device ID and network information', '设备 ID 和网络信息');
+  byId('refresh').textContent = t('Refresh', '刷新');
+  byId('description').textContent = t("Last reported by Tuya. IP addresses can be public.", "显示涂鸦最近提供的信息。IP 地址可能为公网地址。");
+  for (const title of (zh ? ["设备", "涂鸦设备 ID", "设备 IP", "设备 MAC", "网关 IP", "网关 MAC"] : ["Device", "Tuya device ID", "Device IP", "Device MAC", "Gateway IP", "Gateway MAC"])) {
+    const th = document.createElement('th');
+    th.scope = 'col';
+    th.textContent = title;
+    byId('head').append(th);
+  }
+  async function refresh() {
+    byId('refresh').disabled = true;
+    byId('status').textContent = t('Loading…', '正在读取…');
+    try {
+      const rows = await homebridge.request('/device-identifiers');
+      byId('rows').replaceChildren();
+      for (const cells of rows) {
+        const tr = document.createElement('tr');
+        for (const cell of cells) {
+          const td = document.createElement('td');
+          td.textContent = cell || t('Unavailable', '未提供');
+          tr.append(td);
+        }
+        byId('rows').append(tr);
+      }
+      byId('status').textContent = rows.length ? '' : t('No devices recorded yet.', '暂无设备记录。');
+    } catch {
+      byId('status').textContent = t('Could not read device information.', '无法读取设备信息。');
+    } finally {
+      byId('refresh').disabled = false;
+      homebridge.fixScrollHeight();
+    }
+  }
+  byId('refresh').addEventListener('click', refresh);
+  await refresh();
+})();
+</script>

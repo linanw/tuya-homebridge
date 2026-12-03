@@ -580,3 +580,31 @@ test('PaaS permissions and uncertain acknowledgements stay safe, perform one req
     }
   }
 });
+
+test('the endpoint source imports the selected Tuya room and verifies only supported cloud edits', async () => {
+  const { sourceFor } = require('../lib/matterdesk/source');
+  const record = { id: 'private-device-1', name: 'Original' };
+  const { state, api } = fixture({ projectType: '2', records: [record] });
+  simplePaasGraph(state, [record]);
+  const driver = { deviceConfig: record };
+  const platform = {
+    api: { hap: { uuid: { generate: id => 'hap-' + id } } },
+    config: { options: { projectType: '2', metadataSync: { enabled: true, allowWrites: true } } },
+    tuyaOpenApi: api, deviceAccessories: new Map([['fixture', driver]]),
+  };
+  const source = sourceFor(platform, { UUID: 'hap-' + record.id, displayName: 'Original', controller: driver });
+  const before = await source.read();
+  assert.equal(before.caps.name, true);
+  assert.equal(before.caps.roomKey, false);
+  assert.ok(before.rooms.some(room => room.key === before.roomKey));
+  state.writeReply = async (method, route, query, payload) => {
+    assert.equal(method, 'put');
+    assert.equal(route, '/v1.0/devices/private-device-1');
+    record.name = payload.name;
+    return reply(true);
+  };
+  await source.write({ name: 'Renamed' });
+  assert.equal((await source.read()).name, 'Renamed');
+  await assert.rejects(source.write({ roomKey: 'unknown' }), /Unsupported/);
+  assert.equal(state.writes.length, 1);
+});

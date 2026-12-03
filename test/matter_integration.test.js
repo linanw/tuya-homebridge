@@ -195,6 +195,7 @@ test('native occupancy reports valid presence and repairs restored detector feat
   assert.equal(state().featureMap.passiveInfrared, true,
     'the actual Homebridge 2.4 disk cache must reproduce its default PIR restoration');
   restored = createPlatform(api);
+  restored.platform.config.platform = "TuyaPlatform";
   for (const cached of server.getAccessories()) restored.platform.configureMatterAccessory(cached);
   const incorrectlyRestoredEndpoint = server.accessories.get(uuid).endpoint;
   await restored.platform.addAccessory(device);
@@ -216,6 +217,10 @@ test('native occupancy reports valid presence and repairs restored detector feat
   assert.equal(state().featureMap.passiveInfrared, false);
   assert.equal(state().occupancySensorTypeBitmap.pir, false);
   assert.equal(state().occupancy.occupied, true);
+  const shared = server.getAccessoryState(uuid, 'matterDeskPluginMetadata');
+  assert.match(shared.state.identity, /^tuya-[a-f0-9]{32}$/);
+  assert.equal(shared.state.writeMask, 1);
+  assert.equal(shared.state.appleStatus, 0);
   const repaired = server.accessories.get(uuid).endpoint;
   await observe(restored.platform, 'peaceful');
   await drain();

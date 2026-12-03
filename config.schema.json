@@ -2,6 +2,7 @@
   "pluginAlias": "TuyaPlatform",
   "pluginType": "platform",
   "singular": true,
+  "customUi": true,
   "headerDisplay": "Tuya cloud devices for HomeKit and optional Matter. Configure your own cloud project and linked app account before starting the plugin.",
   "footerDisplay": "",
   "schema": {

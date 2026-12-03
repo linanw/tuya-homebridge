@@ -51,7 +51,7 @@ test('the public npm archive contains working runtime imports and excludes local
       assert.equal(file.mode & 0o444, 0o444, `${file.path} must remain readable by the Homebridge service account after a global install`);
     }
     const files = new Set(archive.files.map(file => file.path));
-    for (const required of ['index.js', 'package.json', 'lib/matter_bridge.js', 'lib/matter_devices.js', 'config.schema.json', 'README.md', 'README.zh-CN.md', 'CHANGELOG.md', 'LICENSE']) {
+    for (const required of ['index.js', 'package.json', 'lib/matter_bridge.js', 'lib/matter_devices.js', 'homebridge-ui/server.js', 'homebridge-ui/public/index.html', 'config.schema.json', 'README.md', 'README.zh-CN.md', 'CHANGELOG.md', 'LICENSE']) {
       assert.ok(files.has(required), `${required} is required in the published archive`);
     }
     const forbidden = [...files].filter(file => /^(test|config|homebridge|\.github|node_modules)\//.test(file)

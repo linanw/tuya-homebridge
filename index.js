@@ -17,6 +17,7 @@ const WirelessSwitchAccessory = require("./lib/wirelessswitch_accessory");
 const LeakSensorAccessory = require("./lib/leak_sensor_accessory");
 const MatterBridge = require("./lib/matter_bridge");
 const { startMetadataSync, stopMetadataSync, invalidateMetadata } = require("./lib/metadata_sync/platform_sync");
+const { deviceRow, storeInventory } = require("./lib/device_inventory");
 const PLUGIN_NAME = require("./package.json").name;
 
 const LogUtil = require("./util/logutil");
@@ -44,6 +45,7 @@ class TuyaPlatform {
     this.accessories = new Map();
     this.api = api;
     this.matterBridge = new MatterBridge(api, log);
+    this.matterBridge.platform = this;
     if (options) this.log.addSecrets(options.accessId, options.accessKey, options.username, options.password);
     const missing = this.configurationErrors(options);
     this.configured = missing.length === 0;
@@ -141,6 +143,12 @@ class TuyaPlatform {
       }
     }
 
+    this.deviceInventory = new Map();
+    for (const device of devices) {
+      const row = deviceRow(device);
+      if (row) this.deviceInventory.set(row.id, row);
+    }
+    this.saveDeviceInventory();
     let disableDevice = config.options.disabledDevice;
     let initializationFailed = false;
     for (const device of devices) {
@@ -191,6 +199,17 @@ class TuyaPlatform {
       this.reportError("handle device message", error, message);
     }));
     await startMetadataSync(this);
+    await this.matterBridge.refreshMetadata();
+  }
+
+  saveDeviceInventory() {
+    if (!this.deviceInventory || !this.config?.platform || typeof this.api?.user?.storagePath !== "function") return;
+    const rows = [...this.deviceInventory.values()];
+    const write = () => storeInventory(this.api.user.storagePath(), this.config, rows);
+    this.inventoryWrite = (this.inventoryWrite || Promise.resolve()).then(write).catch(() => {
+      this.logger?.warn?.("Could not update cached Tuya device information.");
+    });
+    return this.inventoryWrite;
   }
 
   reportError(action, error, device) {
@@ -396,6 +415,7 @@ class TuyaPlatform {
         const uuid = this.api.hap.uuid.generate(message.devId);
         const homebridgeAccessory = this.accessories.get(uuid);
         await this.removeAccessory(homebridgeAccessory);
+        if (this.deviceInventory?.delete(message.devId)) await this.saveDeviceInventory();
       } else if (message.bizCode == "bindUser") {
         let deviceInfo = await this.tuyaOpenApi.getDeviceInfo(
           message.bizData.devId
@@ -405,6 +425,11 @@ class TuyaPlatform {
         );
         let device = Object.assign(deviceInfo, functions);
         await this.addAccessory(device);
+        const row = deviceRow(device);
+        if (row && this.deviceInventory) {
+          this.deviceInventory.set(row.id, row);
+          await this.saveDeviceInventory();
+        }
       }
     } else {
       await this.refreshDeviceStates(message);

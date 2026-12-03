@@ -4,6 +4,21 @@ Release notes are available in English and Simplified Chinese. Homebridge UI's *
 
 以下提供英文和简体中文更新说明。Homebridge 插件管理的 **What's New / 更新说明** 读取对应版本的 [GitHub Release](https://github.com/linanw/tuya-homebridge/releases)；后续 npm 包也会包含本更新日志。
 
+## [2.8.1] - 2026-12-03
+
+### English
+
+- The Homebridge settings show complete Tuya device IDs and last reported IP and MAC addresses, including offline and configured devices. Gateway addresses have separate columns.
+- The primary Matter endpoint for each device advertises the MatterDesk name and room cluster alongside the existing Mac companion integration. Apple name and room writes use verified companion receipts. Tuya device rename follows the existing cloud-write setting. Tuya room moves are reported as unsupported. A retained room assignment can still be managed through the bound Apple room.
+- Keep the existing TuyaPlatform configuration, storage and child bridge when upgrading or rolling back. Existing HAP and Matter identities are retained. The exchange root is <Homebridge storage>/tuya-homekit. The journal lives in tuya-metadata.
+- Upstream tuya/tuya-homebridge master at 175af8a was already integrated. This release was tested on Linux with Homebridge 2.4, its native Matter runtime and synthetic cloud and HomeKit receipts. Physical devices and an authorized Apple Home were not exercised during this release.
+
+### 简体中文
+
+- Homebridge 设置页显示涂鸦设备的完整 ID，以及最近一次报告的 IP 和 MAC。网关地址单独列出，离线设备也可以查询。
+- 每台设备的主 Matter 端点支持 MatterDesk 名称和房间同步。Apple 家庭结果由配套应用回读确认。涂鸦改名沿用云端写入设置，厂商不支持单设备房间移动时会单独报告。
+- 升级或回退沿用原 TuyaPlatform 配置、子桥及存储。Linux/Homebridge 实际运行时测试覆盖端点恢复，本次未操作实际设备或 Apple 家庭。
+
 ## [2.8.0] - 2026-10-31
 
 ### English

@@ -161,6 +161,25 @@ test('PaaS login rejection propagates and stops the dependent request', async t 
   assertNoCredentials(records);
 });
 
+test('PaaS batch device metadata reads the documented devices envelope and the legacy list', async t => {
+  const { log } = logger();
+  const devices = [{ id: 'fixture-device-id', name: 'Fixture device' }];
+  const envelopes = [{ devices }, { list: devices }, {}];
+  mockAdapter(t, async config => {
+    if (config.url.includes('authorized-login')) {
+      return respond(config, { success: true, result: tokenResult() });
+    }
+    assert.equal(config.url, '/v1.0/devices?device_ids=fixture-device-id');
+    return respond(config, { success: true, result: envelopes.shift() });
+  });
+  const api = paas(log);
+  assert.deepEqual(await api.getDeviceListInfo(['fixture-device-id']), devices);
+  assert.deepEqual(await api.getDeviceListInfo(['fixture-device-id']), devices);
+  assert.equal(await api.getDeviceListInfo(['fixture-device-id']), undefined);
+  assert.deepEqual(await api.getDeviceListInfo([]), []);
+  assert.equal(envelopes.length, 0);
+});
+
 test('device-command errors identify Tuya cloud offline status without exposing server messages or retrying', async t => {
   const { log, records } = logger(false);
   const deviceId = 'fixture-command-target-not-for-logs';

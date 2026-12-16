@@ -4,6 +4,18 @@ Release notes are available in English and Simplified Chinese. Homebridge UI's *
 
 以下提供英文和简体中文更新说明。Homebridge 插件管理的 **What's New / 更新说明** 读取对应版本的 [GitHub Release](https://github.com/linanw/tuya-homebridge/releases)；后续 npm 包也会包含本更新日志。
 
+## [2.8.2-beta.1] - 2026-12-17
+
+### English
+
+- Restore Smart Home PaaS device metadata discovery when Tuya returns the device batch in `result.devices`.
+- Share a retry delay across background MatterDesk metadata reads during a cloud outage. The provider reports the failure once per attempted read and accessories keep their last observed metadata. Foreground reads and write verification still query Tuya directly.
+
+### 简体中文
+
+- 兼容涂鸦智能家居云端批量设备查询的 `result.devices` 返回格式，恢复设备元数据读取。
+- 涂鸦云端暂时不可用时，MatterDesk 后台轮询共用重试间隔，保留上次确认的元数据和云端故障告警。主动读取及写入验证仍直接查询涂鸦。
+
 ## [2.8.1] - 2026-12-03
 
 ### English

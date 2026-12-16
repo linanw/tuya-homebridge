@@ -10,6 +10,7 @@ import {
   AccessoryMetadata,
   retireMetadata,
 } from '../lib/matterdesk/metadata.mjs'
+import { sourceFor } from '../lib/matterdesk/source.js'
 
 function provider(initial) {
   const row = structuredClone(initial)
@@ -35,7 +36,7 @@ function fixture(t, overrides = {}) {
     ],
     ...overrides,
   }
-  options.source = provider({
+  options.source ??= provider({
     name: options.name,
     roomKey: options.roomKey ?? '',
     rooms: options.rooms,
@@ -71,6 +72,65 @@ function fixture(t, overrides = {}) {
     request,
   }
 }
+
+test('staggered endpoint polls share a Tuya outage without skipping a foreground read', async (t) => {
+  let now = Date.now()
+  t.mock.method(Date, 'now', () => now)
+  const devices = ['desk', 'hall'].map(id => ({ id, name: 'Cached ' + id }))
+  const drivers = new Map(devices.map(device => [device.id, { deviceConfig: device }]))
+  const warnings = []
+  let available = false
+  let reads = 0
+  const platform = {
+    config: { options: { projectType: '1' } },
+    api: { hap: { uuid: { generate: id => 'hap-' + id } } },
+    deviceAccessories: drivers,
+    logger: { warn: message => warnings.push(message) },
+    tuyaOpenApi: {
+      async getDeviceListInfo(ids) {
+        reads++
+        if (!available) throw new Error('Synthetic outage')
+        return ids.map(id => ({ id, name: 'Observed ' + id }))
+      },
+    },
+  }
+  const records = devices.map(device => {
+    const source = sourceFor(platform, {
+      UUID: 'hap-' + device.id,
+      controller: drivers.get(device.id),
+      displayName: device.name,
+    })
+    return fixture(t, { identity: device.id, name: device.name, source }).record
+  })
+  const [desk, hall] = records
+  const poll = async (record) => {
+    record.nextRead = 0
+    await record.reconcile()
+  }
+
+  await poll(desk)
+  now += 15000
+  await poll(hall)
+  assert.equal(reads, 1)
+  assert.equal(warnings.length, 1)
+  assert.match(warnings[0], /Device information unavailable \(source_unavailable\)/)
+  assert.equal(desk.projection().state.name, 'Cached desk')
+  assert.equal(hall.projection().state.name, 'Cached hall')
+
+  await assert.rejects(hall.source.read(), /Tuya device metadata unavailable/)
+  assert.equal(reads, 2)
+  available = true
+  assert.equal((await hall.source.read()).name, 'Observed hall')
+  assert.equal(reads, 3)
+
+  await poll(hall)
+  assert.equal(reads, 3)
+  assert.equal(hall.projection().state.name, 'Cached hall')
+  now += 45001
+  await poll(hall)
+  assert.equal(reads, 4)
+  assert.equal(hall.projection().state.name, 'Observed hall')
+})
 
 test('a vendor rename survives missing Apple authorization, restart, lost replies and version conflicts', async (t) => {
   const { options, record, request } = fixture(t)

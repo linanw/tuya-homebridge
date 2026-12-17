@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const TuyaMetadataProvider = require('../lib/metadata_sync/tuya_provider');
+const TuyaDeviceListTimeout = require('../lib/device_list_timeout');
 
 const IDENTITY_SALT = 'a'.repeat(64);
 const RAW_UID = 'private-cloud-user-id';
@@ -300,8 +301,9 @@ test('failed or incomplete fresh device reads do not report successful empty met
     const prior = await provider.read();
     assert.equal(prior.available, true);
     state.detailReply = detailReply;
-    const failed = await provider.read();
+    const failed = await provider.read({ retryTimedOutBatch: true });
     assert.equal(failed.available, false);
+    assert.equal(state.detailCalls.length, 2, 'ordinary errors and invalid batch data do not trigger a retry');
     assert.deepEqual(state.logs, [[`[Metadata] Device information unavailable (source_unavailable) [stage=device_batch, reason=${diagnostic}].`]]);
     await assert.rejects(provider.apply({
       type: 'device.rename', targetId: prior.devices[0].id, name: 'New name',
@@ -309,6 +311,51 @@ test('failed or incomplete fresh device reads do not report successful empty met
     assert.equal(state.writes.length, 0, 'failed reads must clear authority to write through stale targets');
     publicGraphOnly(failed, ['private-device-1']);
     assert.ok(!JSON.stringify(state.logs).includes(PRIVATE_VALUE));
+  }
+});
+
+test('coalesced background reads retry only the failed device-list batch once', async () => {
+  const records = Array.from({ length: 27 }, (_, index) => ({ id: 'fixture-device-' + index, name: 'Light ' + index }));
+  const { provider, state } = fixture({ records });
+  state.detailReply = ids => {
+    if (state.detailCalls.length === 2) throw new TuyaDeviceListTimeout('ETIMEDOUT');
+    return ids.map(id => state.records.get(id));
+  };
+  const [first, second] = await Promise.all([
+    provider.read({ retryTimedOutBatch: true }),
+    provider.read({ retryTimedOutBatch: true }),
+  ]);
+  assert.equal(first.available, true);
+  assert.equal(first.devices.length, 27);
+  assert.deepEqual(first, second);
+  assert.deepEqual(state.detailCalls.map(ids => ids.length), [20, 7, 7]);
+  assert.deepEqual(state.detailCalls[2], state.detailCalls[1]);
+  assert.deepEqual(state.logs, []);
+});
+
+test('background reads retain one retry across the inventory when another list timeout follows', async () => {
+  const records = Array.from({ length: 27 }, (_, index) => ({ id: 'fixture-device-' + index, name: 'Light ' + index }));
+  const { provider, state } = fixture({ records, projectType: '2', allowWrites: true });
+  simplePaasGraph(state, records);
+  const before = await provider.read();
+
+  for (const failingAttempts of [[2, 3], [1, 3]]) {
+    state.detailCalls.length = 0;
+    state.logs.length = 0;
+    state.detailReply = ids => {
+      if (failingAttempts.includes(state.detailCalls.length)) throw new TuyaDeviceListTimeout('ETIMEDOUT');
+      return ids.map(id => ({ ...state.records.get(id), name: PRIVATE_VALUE }));
+    };
+    const failed = await provider.read({ retryTimedOutBatch: true });
+    assert.equal(failed.available, false);
+    assert.equal(failed.capabilities.renameDevice, false);
+    assert.deepEqual(failed.devices.map(device => device.name), before.devices.map(device => device.name));
+    assert.deepEqual(failed.rooms, before.rooms);
+    assert.deepEqual(state.detailCalls.map(ids => ids.length), failingAttempts[0] === 2 ? [20, 7, 7] : [20, 20, 7]);
+    assert.deepEqual(state.logs, [[
+      '[Metadata] Device information unavailable (source_unavailable) [stage=device_batch, reason=request_failed, requested=7, networkCode=ETIMEDOUT].',
+    ]]);
+    assert.deepEqual(state.writes, []);
   }
 });
 

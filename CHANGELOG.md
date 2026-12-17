@@ -4,6 +4,16 @@ Release notes are available in English and Simplified Chinese. Homebridge UI's *
 
 以下提供英文和简体中文更新说明。Homebridge 插件管理的 **What's New / 更新说明** 读取对应版本的 [GitHub Release](https://github.com/linanw/tuya-homebridge/releases)；后续 npm 包也会包含本更新日志。
 
+## [2.8.2-beta.3] - 2026-12-17
+
+### English
+
+- Background MatterDesk metadata refreshes retry one timed-out device-details batch. If the read still fails, the existing warning and retry interval apply, and accessories retain their last confirmed metadata.
+
+### 简体中文
+
+- MatterDesk 后台元数据刷新会重试一次超时的设备详情批次。读取仍失败时，沿用现有告警和重试间隔，并保留上次确认的设备元数据。
+
 ## [2.8.2-beta.2] - 2026-12-17
 
 ### English

@@ -12,6 +12,8 @@ const TuyaOpenAPI = require('../lib/tuyaopenapi');
 const TuyaSHOpenAPI = require('../lib/tuyashopenapi');
 const TuyaOpenMQ = require('../lib/tuyamqttapi');
 const TuyaSigning = require('../util/tuya_signing');
+const TuyaDeviceListTimeout = require('../lib/device_list_timeout');
+const TuyaMetadataProvider = require('../lib/metadata_sync/tuya_provider');
 
 const credentials = {
   accessId: 'fixture-access-id-private', accessKey: 'fixture-access-key-private',
@@ -243,6 +245,75 @@ test('HTTP transport failures reject with safe errors and PaaS can retry later',
   });
   failing = false;
   assert.equal((await api.get('/fixture')).success, true);
+  assertNoCredentials(records);
+});
+
+test('only response-free Axios timeouts on batch device GETs get the retry marker', async t => {
+  const { log, records } = logger();
+  const privateId = 'fixture-device-id-private';
+  let error;
+  let requests = 0;
+  mockAdapter(t, async config => {
+    requests++;
+    throw error(config);
+  });
+
+  for (const [api, route] of [[custom(log), '/v1.0/iot-03/devices'], [paas(log), '/v1.0/devices']]) {
+    api.tokenInfo = { ...tokenResult(), expire: Date.now() + 7200000 };
+    for (const code of ['ETIMEDOUT', 'ECONNABORTED']) {
+      error = config => new axios.AxiosError(
+        code === 'ECONNABORTED' ? 'timeout of ' + config.timeout + 'ms exceeded' : credentials.accessToken,
+        code, config, {},
+      );
+      await assert.rejects(api.request('GET', route, { device_ids: privateId }), failure => {
+        assert.ok(failure instanceof TuyaDeviceListTimeout);
+        assert.equal(failure.code, code);
+        assert.equal(failure.message, 'Network request failed (' + code + ')');
+        assertNoCredentials(failure.message);
+        return true;
+      });
+    }
+
+    const ordinaryError = failure => {
+      assert.ok(!(failure instanceof TuyaDeviceListTimeout));
+      assertNoCredentials(failure.message);
+      assert.ok(!failure.message.includes(privateId));
+      return true;
+    };
+    error = config => new axios.AxiosError('Request aborted ' + credentials.accessToken, 'ECONNABORTED', config, {});
+    await assert.rejects(api.getDeviceListInfo([privateId]), ordinaryError);
+    error = config => new axios.AxiosError('HTTP failure ' + credentials.accessToken, 'ETIMEDOUT', config, {},
+      { status: 503 });
+    await assert.rejects(api.getDeviceListInfo([privateId]), ordinaryError);
+    error = config => new axios.AxiosError(credentials.accessToken, 'ETIMEDOUT', config, {});
+    await assert.rejects(api.get('/fixture'), ordinaryError);
+    await assert.rejects(api.sendCommand(privateId, []), ordinaryError);
+  }
+  assert.equal(requests, 12, 'the HTTP clients never retry a request themselves');
+  assertNoCredentials(records);
+});
+
+test('a timeout during authentication never retries a background device inventory', async t => {
+  const { log, records } = logger();
+  const requests = [];
+  mockAdapter(t, async config => {
+    requests.push(config);
+    throw new axios.AxiosError(credentials.accessToken, 'ETIMEDOUT', config, {});
+  });
+  const customApi = custom(log);
+  customApi.tokenInfo = { ...tokenResult(), expire: 1 };
+  for (const [api, projectType] of [[paas(log), '2'], [customApi, '1']]) {
+    const provider = new TuyaMetadataProvider({
+      api, projectType, identitySalt: 'fixture', getManagedDevices: () => [{ id: 'fixture' }],
+    });
+    const before = requests.length;
+    assert.equal((await provider.read({ retryTimedOutBatch: true })).available, false);
+    assert.equal(requests.length, before + 1);
+  }
+  assert.equal(requests[0].method, 'post');
+  assert.equal(requests[0].url, '/v1.0/iot-01/associated-users/actions/authorized-login');
+  assert.equal(requests[1].method, 'get');
+  assert.ok(requests[1].url.startsWith('/v1.0/token/'));
   assertNoCredentials(records);
 });
 

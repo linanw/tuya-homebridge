@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 
+import TuyaDeviceListTimeout from '../lib/device_list_timeout.js'
 import {
   AccessoryMetadata,
   retireMetadata,
@@ -89,7 +90,7 @@ test('staggered endpoint polls share a Tuya outage without skipping a foreground
     tuyaOpenApi: {
       async getDeviceListInfo(ids) {
         reads++
-        if (!available) throw new Error('Synthetic outage')
+        if (!available) throw new TuyaDeviceListTimeout('ETIMEDOUT')
         return ids.map(id => ({ id, name: 'Observed ' + id }))
       },
     },
@@ -111,24 +112,24 @@ test('staggered endpoint polls share a Tuya outage without skipping a foreground
   await poll(desk)
   now += 15000
   await poll(hall)
-  assert.equal(reads, 1)
+  assert.equal(reads, 2, 'the background poll retries once and the next endpoint respects the cooldown')
   assert.equal(warnings.length, 1)
   assert.match(warnings[0], /Device information unavailable \(source_unavailable\)/)
   assert.equal(desk.projection().state.name, 'Cached desk')
   assert.equal(hall.projection().state.name, 'Cached hall')
 
   await assert.rejects(hall.source.read(), /Tuya device metadata unavailable/)
-  assert.equal(reads, 2)
+  assert.equal(reads, 3, 'foreground reads do not retry')
   available = true
   assert.equal((await hall.source.read()).name, 'Observed hall')
-  assert.equal(reads, 3)
+  assert.equal(reads, 4)
 
   await poll(hall)
-  assert.equal(reads, 3)
+  assert.equal(reads, 4)
   assert.equal(hall.projection().state.name, 'Cached hall')
   now += 45001
   await poll(hall)
-  assert.equal(reads, 4)
+  assert.equal(reads, 5)
   assert.equal(hall.projection().state.name, 'Observed hall')
 })
 

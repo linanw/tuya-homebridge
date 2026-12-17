@@ -4,6 +4,16 @@ Release notes are available in English and Simplified Chinese. Homebridge UI's *
 
 以下提供英文和简体中文更新说明。Homebridge 插件管理的 **What's New / 更新说明** 读取对应版本的 [GitHub Release](https://github.com/linanw/tuya-homebridge/releases)；后续 npm 包也会包含本更新日志。
 
+## [2.8.2-beta.2] - 2026-12-17
+
+### English
+
+- Device metadata warnings include the failed stage and safe error codes or batch counts. A failed read preserves the last confirmed metadata.
+
+### 简体中文
+
+- 设备元数据告警显示失败阶段及安全的错误代码或批次数量。读取失败时保留上次确认的元数据。
+
 ## [2.8.2-beta.1] - 2026-12-17
 
 ### English

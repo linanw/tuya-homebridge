@@ -281,17 +281,28 @@ test('PaaS does not request a home graph without an authenticated associated use
 });
 
 test('failed or incomplete fresh device reads do not report successful empty metadata', async () => {
-  for (const detailReply of [
-    () => [],
-    () => ({ success: true, result: [] }),
-    () => { throw new Error(PRIVATE_VALUE); },
-  ]) {
+  const device = { id: 'private-device-1', name: PRIVATE_VALUE };
+  const cases = [
+    [() => [], 'missing_device_rows, requested=1, received=0, matched=0'],
+    [() => ({ success: true, result: [] }), 'invalid_batch_shape, requested=1'],
+    [() => [null], 'invalid_device_id, requested=1, received=1, matched=0'],
+    [() => [{ ...device, name: '' }], 'invalid_device_name, requested=1, received=1, matched=0'],
+    [() => [device, device], 'duplicate_device_id, requested=1, received=2, matched=1'],
+    [() => { throw new Error(PRIVATE_VALUE); }, 'request_failed, requested=1'],
+    [() => { throw new Error('Tuya API returned an invalid response'); }, 'invalid_response, requested=1'],
+    [() => { throw new Error('HTTP request failed (status 503)'); }, 'request_failed, requested=1, httpStatus=503'],
+    [() => { throw new Error('Network request failed (ECONNABORTED)'); }, 'request_failed, requested=1, networkCode=ECONNABORTED'],
+    [() => { throw new Error(`Tuya API rejected the request (code 1010); operation: ${PRIVATE_VALUE}`); },
+      'request_failed, requested=1, tuyaCode=1010'],
+  ];
+  for (const [detailReply, diagnostic] of cases) {
     const { provider, state } = fixture({ allowWrites: true });
     const prior = await provider.read();
     assert.equal(prior.available, true);
     state.detailReply = detailReply;
     const failed = await provider.read();
     assert.equal(failed.available, false);
+    assert.deepEqual(state.logs, [[`[Metadata] Device information unavailable (source_unavailable) [stage=device_batch, reason=${diagnostic}].`]]);
     await assert.rejects(provider.apply({
       type: 'device.rename', targetId: prior.devices[0].id, name: 'New name',
     }), error => ['wrong_source', 'source_unavailable'].includes(error.code));
@@ -299,6 +310,35 @@ test('failed or incomplete fresh device reads do not report successful empty met
     publicGraphOnly(failed, ['private-device-1']);
     assert.ok(!JSON.stringify(state.logs).includes(PRIVATE_VALUE));
   }
+});
+
+test('an incomplete second batch keeps the previous coherent names and room catalog until recovery', async () => {
+  const records = Array.from({ length: 27 }, (_, index) => ({ id: `fixture-device-${index}`, name: `Light ${index}` }));
+  const { provider, state } = fixture({ projectType: '2', allowWrites: true, records });
+  simplePaasGraph(state, records);
+  const before = await provider.read();
+  assert.equal(before.available, true);
+  const changedRows = ids => ids.map(id => ({ ...state.records.get(id), name: `${state.records.get(id).name} updated` }));
+  state.detailReply = ids => changedRows(ids.length === 7 ? ids.slice(0, -1) : ids);
+  const failed = await provider.read();
+  assert.equal(failed.available, false);
+  assert.equal(failed.roomsAvailable, false);
+  assert.equal(failed.capabilities.renameDevice, false);
+  assert.deepEqual(failed.devices.map(device => device.name), before.devices.map(device => device.name));
+  assert.deepEqual(failed.rooms, before.rooms);
+  assert.deepEqual(state.logs, [[
+    '[Metadata] Device information unavailable (source_unavailable) [stage=device_batch, reason=missing_device_rows, requested=7, received=6, matched=6].',
+  ]]);
+
+  state.detailReply = changedRows;
+  const recovered = await provider.read();
+  assert.equal(recovered.available, true);
+  assert.equal(recovered.roomsAvailable, true);
+  assert.deepEqual(recovered.devices.map(device => device.name), before.devices.map(device => `${device.name} updated`));
+  assert.deepEqual(recovered.rooms, before.rooms);
+  assert.deepEqual(state.detailCalls.map(ids => ids.length), [20, 7, 20, 7, 20, 7]);
+  assert.deepEqual(state.writes, []);
+  assert.equal(state.logs.length, 1, 'a successful recovery does not add another warning');
 });
 
 test('a managed device removed after a read cannot be renamed through its old opaque ID', async () => {
@@ -541,6 +581,9 @@ test('an inventory change during room reads cannot publish authoritative names o
   assert.equal(after.roomsAvailable, false);
   assert.equal(after.capabilities.renameRoom, false);
   assert.deepEqual(after.devices, []);
+  assert.deepEqual(state.logs, [[
+    '[Metadata] Device information unavailable (source_unavailable) [stage=inventory_recheck, reason=inventory_changed].',
+  ]]);
   await assert.rejects(provider.apply({ type: 'room.rename', targetId: before.rooms[0].id, name: 'Never send' }), assertCode('source_unavailable'));
   assert.equal(state.writes.length, 0);
 });
